@@ -26,6 +26,7 @@ jobs:
           from zipfile import ZipFile
           import re
           import sys
+          import subprocess
 
           assets = {}
           with ZipFile(sys.argv[1]) as archive:
@@ -53,9 +54,9 @@ jobs:
               target = Path(name)
               if not target.exists():
                   target.write_bytes(data)
+          subprocess.run(['git', 'add', '--', *assets], check=True)
           print(f'{len(assets)} fotos verificadas con los bytes originales.')
           PY
-          git add -- '*.jpg' '*.jpeg' '*.png' '*.webp'
           if git diff --cached --quiet; then
             exit 0
           fi
