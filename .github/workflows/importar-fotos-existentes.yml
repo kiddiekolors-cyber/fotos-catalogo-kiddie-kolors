@@ -1,0 +1,65 @@
+name: Consolidar las fotos existentes
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/importar-fotos-existentes.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Copiar originales verificados
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/imagenes-cashea.zip"
+          curl --fail --silent --show-error --location --retry 2 --max-time 135 \
+            https://codeload.github.com/Diegzzzsa/imagenes-cashea/zip/6401f7c3ce0430e7bca8d1c9f218b17bb32d2684 \
+            --output "$archive"
+          python3 - "$archive" <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          import re
+          import sys
+
+          assets = {}
+          with ZipFile(sys.argv[1]) as archive:
+              for entry in archive.infolist():
+                  if entry.is_dir():
+                      continue
+                  parts = PurePosixPath(entry.filename).parts
+                  if len(parts) != 2 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]+', parts[1]):
+                      raise SystemExit(f'Ruta inesperada: {entry.filename}')
+                  name = parts[1]
+                  data = archive.read(entry)
+                  if name == '4893993384549' and data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+                      name += '.webp'
+                  if Path(name).suffix.lower() not in {'.jpg', '.jpeg', '.png', '.webp'}:
+                      raise SystemExit(f'Formato inesperado: {name}')
+                  if name in assets:
+                      raise SystemExit(f'Nombre repetido: {name}')
+                  target = Path(name)
+                  if target.exists() and target.read_bytes() != data:
+                      raise SystemExit(f'El archivo existente es diferente: {name}')
+                  assets[name] = data
+          if len(assets) != 695:
+              raise SystemExit(f'Se esperaban 695 originales; llegaron {len(assets)}.')
+          for name, data in assets.items():
+              target = Path(name)
+              if not target.exists():
+                  target.write_bytes(data)
+          print(f'{len(assets)} fotos verificadas con los bytes originales.')
+          PY
+          git add -- '*.jpg' '*.jpeg' '*.png' '*.webp'
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Consolidar las fotos existentes de Cashea'
+          git push origin HEAD:main
